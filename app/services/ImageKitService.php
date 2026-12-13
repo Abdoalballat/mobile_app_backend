@@ -3,59 +3,56 @@
 namespace App\Services;
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use ImageKit\ImageKit;
 use RuntimeException;
 
 /**
- * composer require imagekit/imagekit
- * راجع توثيق الـ SDK بتاع النسخة اللي نزلتها (أسماء الميثودز ممكن تختلف بين النسخ).
+ * من غير أي حزمة: بنكلّم ImageKit REST API مباشرة بـ Http client بتاع لارافيل.
+ * محتاج بس IMAGEKIT_PRIVATE_KEY و IMAGEKIT_URL_ENDPOINT في الـ .env
  */
 class ImageKitService
 {
-    private ?ImageKit $client = null;
-
-    private function client(): ImageKit
-    {
-        return $this->client ??= new ImageKit(
-            config('services.imagekit.public_key'),
-            config('services.imagekit.private_key'),
-            config('services.imagekit.url_endpoint'),
-        );
-    }
+    private const UPLOAD_URL = 'https://upload.imagekit.io/api/v1/files/upload';
+    private const API_URL    = 'https://api.imagekit.io/v1';
 
     /** @return array{file_id:string,url:string,thumbnail_url:string} */
     public function upload(UploadedFile $file, string $folder): array
     {
-        $response = $this->client()->uploadFile([
-            'file'              => base64_encode(file_get_contents($file->getRealPath())),
-            'fileName'          => Str::uuid() . '.' . $file->extension(),
-            'folder'            => $folder,
-            'useUniqueFileName' => true,
-        ]);
+        $response = Http::withBasicAuth($this->privateKey(), '')
+            ->timeout(30)
+            ->attach('file', file_get_contents($file->getRealPath()), $file->getClientOriginalName())
+            ->post(self::UPLOAD_URL, [
+                'fileName'          => Str::uuid() . '.' . $file->extension(),
+                'folder'            => '/' . trim($folder, '/'),
+                'useUniqueFileName' => 'true',
+            ]);
 
-        if (! empty($response->error)) {
-            throw new RuntimeException('ImageKit upload failed: ' . ($response->error->message ?? 'unknown error'));
+        if ($response->failed()) {
+            Log::error('ImageKit upload failed', ['status' => $response->status(), 'body' => $response->body()]);
+            throw new RuntimeException('ImageKit upload failed: ' . ($response->json('message') ?? $response->status()));
         }
 
-        $result = $response->result;
+        $url = $response->json('url');
 
         return [
-            'file_id'       => $result->fileId,
-            'url'           => $result->url,
+            'file_id'       => $response->json('fileId'),
+            'url'           => $url,
             // الـ transformations بتتعمل بالـ URL، مفيش نسخ متخزنة
-            'thumbnail_url' => $result->url . '?tr=w-400,h-300',
+            'thumbnail_url' => $url . '?tr=w-400,h-300',
         ];
     }
 
     public function delete(string $fileId): bool
     {
         try {
-            $response = $this->client()->deleteFile($fileId);
+            $response = Http::withBasicAuth($this->privateKey(), '')
+                ->timeout(15)
+                ->delete(self::API_URL . '/files/' . $fileId);
 
-            if (! empty($response->error)) {
-                Log::warning('ImageKit delete failed', ['file_id' => $fileId, 'error' => $response->error]);
+            if ($response->failed()) {
+                Log::warning('ImageKit delete failed', ['file_id' => $fileId, 'status' => $response->status()]);
                 return false;
             }
 
@@ -64,5 +61,11 @@ class ImageKitService
             Log::warning('ImageKit delete exception', ['file_id' => $fileId, 'message' => $e->getMessage()]);
             return false;
         }
+    }
+
+    private function privateKey(): string
+    {
+        return config('services.imagekit.private_key')
+            ?? throw new RuntimeException('IMAGEKIT_PRIVATE_KEY is not set.');
     }
 }
