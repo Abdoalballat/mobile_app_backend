@@ -160,7 +160,8 @@ php artisan schedule:work        # local
 TiDB Cloud / TLS
 Place a CA bundle at database/cacert.pem and set MYSQL_ATTR_SSL_CA=cacert.pem. In config/database.php the mysql connection resolves it with database_path(...). Use the full user name with its prefix (xxxx.root).
 Testing with Postman
-Import postman/field-booking.json. The collection stores tokens and ids automatically; run the folders in order (Auth → Owner → Public → Player → Negative tests). Set the base_url variable (no trailing slash), e.g. http://127.0.0.1:8000/api/v1.
+Import postman/field-booking.json. The collection stores tokens and ids automatically; run the folders in order (Auth → Owner → Public → Player → Negative tests). Set the base_url variable (no trailing slash), e.g.
+https://mobile-app-backend-tau.vercel.app/api/v1.
 Key scenario: create a booking, then repeat the same request → must return 409.
 Deployment notes (Vercel, experimental)
 The API can run on Vercel using the community vercel-php runtime (api/index.php + vercel.json).
